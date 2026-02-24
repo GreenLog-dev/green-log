@@ -1,0 +1,71 @@
+================================================================================
+GREENLOG - Résumé pour mise à jour (Gemini)
+================================================================================
+
+CONTEXTE
+--------
+GreenLog est une plateforme SaaS multi-tenancy pour la gestion d'incidents sur 
+les parcours de golf. Stack : Next.js App Router, Supabase, Tailwind CSS.
+
+
+RÔLES ET ACCÈS
+--------------
+1. Super-admin (toi) :
+   - Dashboard dédié sur /admin avec Vue d'ensemble, Golfs, Managers
+   - Pages : /admin (stats), /admin/golfs (liste avec recherche/pagination), 
+     /admin/managers (création de comptes)
+   - Redirigé vers /admin depuis /, /dashboard, /history, etc.
+
+2. Manager (par golf) :
+   - Dashboard incidents sur / (avec toutes les stats, sans Exporter)
+   - Accès à /admin/configuration et /admin/settings
+   - Ne voit que les données de son golf
+
+
+STRUCTURE BASE DE DONNÉES
+-------------------------
+- golfs : id, name, slug
+- profiles : id, golf_id, email, role (super-admin | manager), display_name
+- incidents : golf_id obligatoire (RLS)
+- clubs : golf_id
+- RLS : manager = données de son golf uniquement, super-admin = tout
+
+
+POINTS TECHNIQUES IMPORTANTS
+----------------------------
+- Utiliser createAdminClient() pour contourner RLS (middleware, layout admin, 
+  server actions, API /me)
+- Logout : Server Action lib/actions/logout.ts appelée via <form action={logout}>
+- Middleware : protection des routes + redirections par rôle (client admin pour 
+  lire le profil)
+- Migration fix-rls-profiles-recursion.sql : la policy "Super-admin can manage 
+  profiles" utilise is_super_admin() pour éviter la récursion infinie
+
+
+FICHIERS CLÉS
+-------------
+- middleware.ts : auth et redirections
+- lib/actions/admin-actions.ts : CRUD golfs/managers (client admin)
+- lib/actions/logout.ts : déconnexion
+- app/api/me/route.ts : contexte user (role, golfId, displayName, clubs, golfs)
+- lib/user-context.tsx : UserContext global
+- components/admin/admin-layout-client.tsx : layout admin ou config/settings 
+  selon le rôle
+- components/dashboard/premium-sidebar.tsx : affiche displayName ou golfName
+
+
+MIGRATIONS SUPABASE À EXÉCUTER
+------------------------------
+1. migration-multi-tenancy-golfs-profiles.sql (multi-tenancy)
+2. fix-rls-profiles-recursion.sql (fix récursion RLS)
+3. migration-add-profile-display-name.sql (colonne display_name sur profiles)
+4. migration-golfs-whatsapp-phone-id.sql (whatsapp_phone_number_id sur golfs)
+
+
+WEBHOOK WHATSAPP META
+---------------------
+- Route : GET/POST /api/webhook/whatsapp
+- GET : Vérification Meta (VERIFY_TOKEN)
+- POST : Reçoit messages, trouve golf par whatsapp_phone_number_id, crée incident (status: pending)
+- Envoie confirmation via API Meta
+- Env : WHATSAPP_VERIFY_TOKEN (ou VERIFY_TOKEN), WHATSAPP_ACCESS_TOKEN (ou META_WHATSAPP_ACCESS_TOKEN)
